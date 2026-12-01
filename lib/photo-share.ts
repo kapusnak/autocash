@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 
+import { plainContactHtml, wrapEmailDocument } from "./email-plain-contact"
 import { PHOTO_SLOT_LABELS, PHOTO_SLOTS } from "./photo-slots"
 
 export const PHOTO_WIZARD_SHARE_SECRET_ENV = "PHOTO_WIZARD_SHARE_SECRET"
@@ -133,14 +134,12 @@ export function buildSharePhotoEmail(input: {
   ].join("\n")
 
   const photoCount = PHOTO_SLOTS.length
-  const phoneHtml = phone
-    ? `<a href="tel:${escapeHtml(phone.replace(/\s/g, ""))}">${escapeHtml(phone)}</a>`
-    : "—"
+  const phoneHtml = phone ? plainContactHtml(phone) : "—"
   const noteHtml = note
     ? escapeHtml(note).replace(/\n/g, "<br />")
     : "—"
 
-  const html = `
+  const html = wrapEmailDocument(`
 <div style="font-family: system-ui, sans-serif, Arial; font-size: 14px; color: #333333; max-width: 480px; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;">
   <div style="color: #0d3d32; font-size: 17px; font-weight: bold; margin-bottom: 12px;">AUTOCASH — FOTKY VOZU — SDÍLENÝ ODKAZ</div>
   <p style="margin: 0 0 8px 0;"><strong>Zdroj:</strong> sdílený odkaz (WhatsApp / SMS / poznámky)</p>
@@ -152,7 +151,7 @@ export function buildSharePhotoEmail(input: {
   <ul style="margin: 0; padding-left: 18px;">
     ${PHOTO_SLOTS.map((slot) => `<li>${escapeHtml(PHOTO_SLOT_LABELS[slot])}</li>`).join("")}
   </ul>
-</div>`.trim()
+</div>`.trim())
 
   return { subject, text, html }
 }

@@ -1,20 +1,12 @@
 import { NextResponse } from "next/server"
 
 import { collectPhotoFiles, photoAttachments } from "@/lib/photo-files"
-import { PHOTO_SLOT_LABELS, PHOTO_SLOTS } from "@/lib/photo-slots"
+import { buildPhotoUploadEmail } from "@/lib/photo-upload-email"
 import { verifyPhotoToken } from "@/lib/photo-token"
 import { getMailer, leadNotifyTo, mailFromAddress } from "@/lib/mailer"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-}
 
 function notifyDomainTag(): string {
   const origin = (process.env.NEXT_PUBLIC_SITE_URL ?? "").trim()
@@ -61,32 +53,13 @@ export async function POST(req: Request) {
 
   const attachments = await photoAttachments(photos.files, payload.code)
 
-  const slotList = PHOTO_SLOTS.map((slot) => `- ${PHOTO_SLOT_LABELS[slot]}`).join("\n")
-  const domainTag = notifyDomainTag()
-  const photoCount = PHOTO_SLOTS.length
-  const subject = `[${domainTag}] Fotky vozu (${photoCount}) — ${payload.name || payload.phone} — ${payload.code}`
-  const text = [
-    `Kód poptávky: ${payload.code}`,
-    `Jméno: ${payload.name || "—"}`,
-    `Telefon: ${payload.phone}`,
-    `E-mail: ${payload.email}`,
-    "",
-    "Přiložené fotky:",
-    slotList,
-  ].join("\n")
-
-  const html = `
-<div style="font-family: system-ui, sans-serif, Arial; font-size: 14px; color: #333333; max-width: 480px; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px;">
-  <div style="color: #0d3d32; font-size: 17px; font-weight: bold; margin-bottom: 12px;">AUTOCASH — FOTKY VOZU</div>
-  <p style="margin: 0 0 8px 0;"><strong>Kód:</strong> ${escapeHtml(payload.code)}</p>
-  <p style="margin: 0 0 8px 0;"><strong>Jméno:</strong> ${escapeHtml(payload.name || "—")}</p>
-  <p style="margin: 0 0 8px 0;"><strong>Telefon:</strong> <a href="tel:${escapeHtml(payload.phone)}">${escapeHtml(payload.phone)}</a></p>
-  <p style="margin: 0 0 12px 0;"><strong>E-mail:</strong> <a href="mailto:${escapeHtml(payload.email)}">${escapeHtml(payload.email)}</a></p>
-  <p style="margin: 0 0 6px 0;"><strong>Přílohy (${photoCount}):</strong></p>
-  <ul style="margin: 0; padding-left: 18px;">
-    ${PHOTO_SLOTS.map((slot) => `<li>${escapeHtml(PHOTO_SLOT_LABELS[slot])}</li>`).join("")}
-  </ul>
-</div>`.trim()
+  const { subject, text, html } = buildPhotoUploadEmail({
+    domainTag: notifyDomainTag(),
+    code: payload.code,
+    name: payload.name,
+    phone: payload.phone,
+    email: payload.email,
+  })
 
   try {
     const mailer = getMailer()

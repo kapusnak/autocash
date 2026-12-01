@@ -1,3 +1,4 @@
+import { plainContactHtml, wrapEmailDocument } from "@/lib/email-plain-contact"
 import { PHOTO_ANGLES_COPY, PHOTO_SLOTS } from "@/lib/photo-slots"
 
 export type LeadSource = "calculator" | "popup" | "cta"
@@ -21,7 +22,7 @@ const SITE = {
   brandName: "Autocash",
   contactEmail: "info@docasnyvykup.cz",
   signOff: "Váš tým Autocash",
-  phones: [{ tel: "+420776722175", display: "+420 776 722 175" }],
+  phones: ["+420 776 722 175"],
 } as const
 
 const ACCENT = "#0d3d32"
@@ -79,8 +80,10 @@ function vehicleHtmlRows(vehicle: VehicleDetails | null): string {
 }
 
 /**
- * Compact E.164-style number for `tel:` links (no spaces).
+ * Compact E.164-style number (no spaces).
  * `+420 728 020 048` → `+420728020048`
+ * Kept for callers. Outgoing mail prints the display form as plain text,
+ * never as a `tel:` link.
  */
 export function normalizePhoneForTel(phone: string): string {
   const trimmed = phone.trim()
@@ -177,7 +180,6 @@ const PHOTO_ANGLES = PHOTO_ANGLES_COPY
 function buildNotifyHtml(fields: {
   source: string
   name: string
-  phoneTel: string
   phoneDisplay: string
   email: string
   amount: string
@@ -186,14 +188,12 @@ function buildNotifyHtml(fields: {
   photoCode?: string
   photoUrl?: string
 }): string {
-  const emailCell = fields.email
-    ? `<a href="mailto:${escapeHtml(fields.email)}" style="color: ${ACCENT}; text-decoration: none;">${escapeHtml(fields.email)}</a>`
+  const emailCell = fields.email ? plainContactHtml(fields.email) : escapeHtml(PLACEHOLDER)
+  const phoneCell = fields.phoneDisplay
+    ? plainContactHtml(fields.phoneDisplay)
     : escapeHtml(PLACEHOLDER)
-  const phoneCell = fields.phoneTel
-    ? `<a href="tel:${escapeHtml(fields.phoneTel)}" style="color: ${ACCENT}; text-decoration: none;">${escapeHtml(fields.phoneDisplay)}</a>`
-    : escapeHtml(fields.phoneDisplay || PLACEHOLDER)
 
-  return `
+  return wrapEmailDocument(`
 <div style="font-family: system-ui, sans-serif, Arial; font-size: 14px; color: #333333; max-width: 450px; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; background-color: #ffffff;">
   <div style="display: flex; align-items: center; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 2px solid ${ACCENT};">
     <div style="padding: 6px 10px; background-color: #ecfdf5; border-radius: 5px; font-size: 20px; line-height: 1;">
@@ -247,7 +247,7 @@ function buildNotifyHtml(fields: {
     <div style="font-size: 13px; color: ${ACCENT}; margin-bottom: 3px;">POŽADOVANÁ ČÁSTKA</div>
     <div style="font-size: 22px; font-weight: bold; color: ${ACCENT};">${escapeHtml(fields.amount)}</div>
   </div>
-</div>`.trim()
+</div>`.trim())
 }
 
 /** Client confirmation HTML — cars-only Autocash copy. */
@@ -257,15 +257,10 @@ function buildClientHtml(fields: {
   vehicle: VehicleDetails | null
   photoUrl?: string
 }): string {
-  const phoneLines = SITE.phones
-    .map(
-      (p) =>
-        `<a style="color: ${ACCENT}; text-decoration: none;" href="tel:${escapeHtml(p.tel)}">${escapeHtml(p.display)}</a>`,
-    )
-    .join("<br>\n      ")
+  const phoneLines = SITE.phones.map((display) => plainContactHtml(display)).join("<br>\n      ")
   const contactEmail = SITE.contactEmail
 
-  return `
+  return wrapEmailDocument(`
 <div style="font-family: system-ui, sans-serif, Arial; font-size: 14px; color: #333333; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; background-color: #ffffff;">
   <div style="color: ${ACCENT}; font-size: 20px; font-weight: bold; margin-bottom: 20px; border-bottom: 2px solid ${ACCENT}; padding-bottom: 10px;">Dobrý den, děkujeme za Vaši poptávku!</div>
   <div style="margin-bottom: 25px;">Potvrzujeme, že jsme Vaši žádost o financování zajištěné vozidlem přijali. Brzy se s Vámi spojíme.</div>
@@ -311,14 +306,14 @@ function buildClientHtml(fields: {
     <p style="margin: 5px 0;">📞 Telefon:<br>
       ${phoneLines}
     </p>
-    <p style="margin: 5px 0;">📧 E-mail: <a style="color: ${ACCENT}; text-decoration: none;" href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a></p>
+    <p style="margin: 5px 0;">📧 E-mail: ${plainContactHtml(contactEmail)}</p>
   </div>
   <div style="margin-top: 30px;">
     <p style="margin: 0;">Těšíme se na spolupráci!</p>
     <p style="margin: 5px 0 0 0;">S pozdravem,</p>
     <p style="margin: 0; font-weight: bold; color: ${ACCENT};">${escapeHtml(SITE.signOff)}</p>
   </div>
-</div>`.trim()
+</div>`.trim())
 }
 
 export function buildLeadEmails(
@@ -366,7 +361,6 @@ export function buildLeadEmails(
   const notifyHtml = buildNotifyHtml({
     source: sourceDisplay,
     name,
-    phoneTel: phoneTel || params.phone.trim(),
     phoneDisplay,
     email,
     amount,
@@ -378,7 +372,7 @@ export function buildLeadEmails(
 
   const clientNameForBody = callback ? PLACEHOLDER : name
   const clientSubject = `Potvrzení přijetí poptávky – ${SITE.brandName}`
-  const phonesText = SITE.phones.map((p) => p.display).join(" / ")
+  const phonesText = SITE.phones.join(" / ")
   const clientText = [
     "Dobrý den, děkujeme za Vaši poptávku!",
     "",
