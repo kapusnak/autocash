@@ -1,22 +1,24 @@
 /**
  * Phone numbers and e-mail addresses in outgoing HTML mail.
  *
- * They are plain text: no `tel:` / `mailto:` / `sms:` links. A zero-width
- * character would also stop Gmail from autolinking, but it is copied to the
- * clipboard and then breaks paste into the dialer or a mail client. Pieces
- * are therefore split into adjacent spans only — the copied string is the
- * original value, with nothing inserted.
+ * Each value is one `<a>` with no `href`. Gmail and most clients skip
+ * autolinking text that is already inside an anchor, and an anchor without
+ * `href` is not a clickable link. Pieces stay in adjacent spans inside that
+ * single anchor so the copied string is exactly the original value — no
+ * zero-width characters and no extra whitespace between the spans.
  *
- * That span split does not reliably stop Gmail (web or app). Gmail linkifies
- * the visible text after tags are joined. Apple Mail / iOS honor the
- * format-detection meta tag; the `x-apple-data-detectors` and `tel:`/`mailto:`
- * CSS is the fallback when a client injects a link anyway, and it does not
- * match ordinary https links (photo upload, gallery, admin).
+ * Apple Mail / iOS also get the format-detection meta tag. The
+ * `x-apple-data-detectors` and `tel:`/`mailto:`/`sms:` CSS only restyles a
+ * link the client injects; it does not match ordinary https links.
  */
 
 const BODY_TEXT_COLOR = "#333333"
 
 const CONTACT_STYLE = `color: ${BODY_TEXT_COLOR}; text-decoration: none;`
+
+/** No `href`: the anchor blocks autolinking and is not itself a link. */
+const CONTACT_ANCHOR_STYLE =
+  "color:#333333;text-decoration:none;cursor:text;pointer-events:none;"
 
 export const FORMAT_DETECTION_META =
   '<meta name="format-detection" content="telephone=no, email=no, address=no, date=no">'
@@ -81,12 +83,12 @@ function contactPieces(value: string): string[] {
   return parts
 }
 
-/** Phone or e-mail as selectable body text, not a link. */
+/** Phone or e-mail as selectable body text inside a non-link anchor. */
 export function plainContactHtml(value: string): string {
   const inner = contactPieces(value)
     .map((part) => `<span style="${CONTACT_STYLE}">${escapeHtml(part)}</span>`)
     .join("")
-  return `<span style="${CONTACT_STYLE}">${inner}</span>`
+  return `<a style="${CONTACT_ANCHOR_STYLE}">${inner}</a>`
 }
 
 /** Full document so the format-detection meta and detector CSS have a head. */

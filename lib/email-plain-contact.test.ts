@@ -10,6 +10,15 @@ const HIDDEN_CHAR =
   /\u200B|\u200C|\u200D|\u2060|\uFEFF|\u00AD|&#8203;|&#8204;|&#8288;|&#173;|&zwnj;|&zwj;|&shy;/i
 
 const CONTACT_LINK = /href\s*=\s*["'](?:tel:|mailto:|sms:|whatsapp:)/i
+const CONTACT_ANCHOR =
+  /^<a style="color:#333333;text-decoration:none;cursor:text;pointer-events:none;">/
+
+function anchors(html: string): { attrs: string; inner: string }[] {
+  return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map((match) => ({
+    attrs: match[1] ?? "",
+    inner: match[2] ?? "",
+  }))
+}
 
 function visibleText(html: string): string {
   return html
@@ -40,12 +49,20 @@ test("plain contact html copies back to the original value", () => {
     const html = plainContactHtml(value)
     assert.equal(visibleText(html), value)
     assert.doesNotMatch(html, HIDDEN_CHAR)
-    assert.doesNotMatch(html, /<a\b/i)
+    assert.doesNotMatch(html, /\shref\s*=/i)
+    assert.match(html, CONTACT_ANCHOR)
+    assert.equal(html.match(/<a\b/gi)?.length, 1)
+    assert.ok(html.endsWith("</a>"))
+    assert.match(html, /<\/span><span/)
+    assert.doesNotMatch(html, /<\/span>\s+<span/)
     assert.ok(html.includes("<span"), value)
   }
   const email = plainContactHtml("info@docasnyvykup.cz")
   assert.match(email, />@</)
   assert.match(email, />\.</)
+  const phone = plainContactHtml("+420 777 400 256")
+  assert.equal(visibleText(phone), "+420 777 400 256")
+  assert.match(phone, CONTACT_ANCHOR)
 })
 
 test("email document declares format detection and apple data detectors", () => {
@@ -87,6 +104,20 @@ test("lead emails keep phones and emails as plain text and photo links clickable
 
   assert.deepEqual(hrefs(built.notifyHtml), ["https://autocash.cz/fotky/token"])
   assert.deepEqual(hrefs(built.clientHtml), ["https://autocash.cz/fotky/token"])
+  assert.ok(built.notifyHtml.includes(plainContactHtml("+420 776 123 456")))
+  assert.ok(built.notifyHtml.includes(plainContactHtml("jan@example.com")))
+  assert.ok(built.clientHtml.includes(plainContactHtml("+420 776 722 175")))
+  assert.ok(built.clientHtml.includes(plainContactHtml("info@docasnyvykup.cz")))
+  for (const html of [built.notifyHtml, built.clientHtml]) {
+    const plain = anchors(html).filter((anchor) => !/href\s*=/i.test(anchor.attrs))
+    assert.ok(plain.length >= 1)
+    for (const anchor of plain) {
+      assert.match(anchor.attrs, /pointer-events:none/)
+      assert.match(anchor.attrs, /cursor:text/)
+      assert.equal(anchor.inner.includes("<span"), true)
+      assert.doesNotMatch(anchor.inner, /<\/span>\s+<span/)
+    }
+  }
 
   const notifyText = visibleText(built.notifyHtml)
   assert.match(notifyText, /\+420 776 123 456/)
@@ -111,7 +142,16 @@ test("lead emails keep phones and emails as plain text and photo links clickable
   })
   assert.equal(hrefs(callback.notifyHtml).length, 0)
   assert.equal(hrefs(callback.clientHtml).length, 0)
-  assert.match(visibleText(callback.notifyHtml), /\+420 776 123 456/)
+  assert.ok(callback.notifyHtml.includes(plainContactHtml("+420 776 123 456")))
+  assert.ok(callback.clientHtml.includes(plainContactHtml("+420 776 722 175")))
+  assert.ok(callback.clientHtml.includes(plainContactHtml("info@docasnyvykup.cz")))
+  const callbackPlain = anchors(callback.notifyHtml).filter(
+    (anchor) => !/href\s*=/i.test(anchor.attrs),
+  )
+  assert.deepEqual(
+    callbackPlain.map((anchor) => visibleText(anchor.inner)),
+    ["+420 776 123 456"],
+  )
 })
 
 test("photo wizard emails do not link phone or email", () => {
@@ -132,6 +172,8 @@ test("photo wizard emails do not link phone or email", () => {
   assert.equal(hrefs(uploaded.html).length, 0)
   assert.doesNotMatch(uploaded.html, CONTACT_LINK)
   assert.doesNotMatch(uploaded.html, HIDDEN_CHAR)
+  assert.ok(uploaded.html.includes(plainContactHtml("+420776123456")))
+  assert.ok(uploaded.html.includes(plainContactHtml("jan@example.com")))
   assert.match(visibleText(uploaded.html), /\+420776123456/)
   assert.match(visibleText(uploaded.html), /jan@example.com/)
   assert.match(uploaded.html, /name="format-detection"/)
@@ -146,6 +188,11 @@ test("photo wizard emails do not link phone or email", () => {
   assert.equal(hrefs(shared.html).length, 0)
   assert.doesNotMatch(shared.html, CONTACT_LINK)
   assert.doesNotMatch(shared.html, HIDDEN_CHAR)
+  assert.ok(shared.html.includes(plainContactHtml("+420 776 123 456")))
+  assert.equal(
+    anchors(shared.html).filter((anchor) => /href\s*=/i.test(anchor.attrs)).length,
+    0,
+  )
   assert.match(visibleText(shared.html), /\+420 776 123 456/)
   assert.match(shared.text, /Telefon: \+420 776 123 456/)
   assert.doesNotMatch(shared.text, /mailto:|tel:|sms:/)
